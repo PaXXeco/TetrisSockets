@@ -37,6 +37,7 @@ class Client:
             with socket.create_connection((ip, port), timeout=3) as connection:
                 self.socket = connection
                 connection.settimeout(2)
+                connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 decoder = Decoder()
                 while not self.stopped.is_set():
                     while not self.outgoing.empty():

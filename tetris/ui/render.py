@@ -39,6 +39,16 @@ def draw_grid(surface, row, col):
         pygame.draw.line(surface, (128,128,128), (sx + round(j * board.width / col), sy), (sx + round(j * board.width / col), board.bottom))
 
 
+# Contorno de onde a peça vai cair.
+def draw_ghost(surface, positions, color):
+    width = max(1, round(2 * layout.scale(surface)))
+    for x, y in positions:
+        if 0 <= y < rows and 0 <= x < columns:
+            cell = layout.rect(surface, top_left_x + x * block_size, top_left_y + y * block_size,
+                               block_size, block_size)
+            pygame.draw.rect(surface, color, cell.inflate(-2 * width, -2 * width), width)
+
+
 def draw_next_shapes(shapes, surface):
     rect = side_panel(surface, True, top_left_y, play_height)
     draw_centered_text(surface, 'Próximas peças', pygame.Rect(rect.x, rect.y, rect.width, round(35 * layout.scale(surface))), 24)

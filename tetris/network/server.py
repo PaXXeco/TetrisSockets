@@ -108,6 +108,8 @@ class Server:
                     except OSError:
                         continue
                     client.settimeout(2)
+                    # Envia as mensagens pequenas (ataques) sem esperar acumular.
+                    client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     player = Player(client)
                     if len(players) >= MAX_PLAYERS:
                         player.send({'type': 'error', 'message': 'A sala está cheia.'})
@@ -191,7 +193,9 @@ class Server:
                             score = message.get('score')
                             if type(score) is int and 0 <= score <= 1000000000:
                                 player.score = score
-                            eliminate(player)
+                            # Se todos perderem quase juntos, o último que restou vence.
+                            if sum(other.alive for other in players) > 1:
+                                eliminate(player)
                         else:
                             raise ValueError('Mensagem inválida')
                 except FAILURES:

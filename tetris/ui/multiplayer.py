@@ -108,7 +108,7 @@ def _room(win, hosting, resources):
                     status = ''
                 elif kind == 'start':
                     return main(win, connection, message['seed'], message.get('names'),
-                                message.get('player', 0))
+                                message.get('player', 0), hosting)
                 elif kind in ('error', 'disconnected'):
                     status = message.get('message', 'Conexão encerrada. Tente novamente.')
                     leave()

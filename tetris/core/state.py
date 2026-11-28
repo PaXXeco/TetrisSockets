@@ -51,8 +51,14 @@ class GameState(object):
     def rotate(self):
         piece = self.current_piece
         piece.rotation = (piece.rotation + 1) % len(piece.shape)
-        if not valid_space(piece, self.grid):
-            piece.rotation = (piece.rotation - 1) % len(piece.shape)
+        # Encostada na parede ou na pilha, a peça desliza até duas colunas para caber.
+        x = piece.x
+        for dx in (0, 1, -1, 2, -2):
+            piece.x = x + dx
+            if valid_space(piece, self.grid):
+                return
+        piece.x = x
+        piece.rotation = (piece.rotation - 1) % len(piece.shape)
 
     # Queda automática: se a peça não pode descer, ela é travada no próximo update
     def fall(self):
@@ -69,6 +75,19 @@ class GameState(object):
                 self.current_piece.y -= 1
                 break
         self.change_piece = True
+
+    # Onde a peça atual vai parar se cair em linha reta (peça fantasma).
+    def ghost_positions(self):
+        piece = self.current_piece
+        grid = create_grid(self.locked_positions)
+        y = piece.y
+        if valid_space(piece, grid):
+            while valid_space(piece, grid):
+                piece.y += 1
+            piece.y -= 1
+        positions = convert_shape_format(piece)
+        piece.y = y
+        return positions
 
     # Guarda a peça atual e traz a guardada (ou a próxima da fila).
     # Só vale uma vez por peça: libera de novo quando a peça em jogo travar.
@@ -120,8 +139,9 @@ class GameState(object):
             self.locked_positions.update({(x, rows - 1): (120, 120, 120)
                                           for x in range(columns) if x != hole})
         self.refresh_grid()
-        if not valid_space(self.current_piece, self.grid):
-            self.overflow = True
+        # A peça em jogo sobe junto com a pilha em vez de causar a derrota.
+        while not valid_space(self.current_piece, self.grid):
+            self.current_piece.y -= 1
 
     def lost(self):
         return self.overflow or check_lost(self.locked_positions)

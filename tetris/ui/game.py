@@ -1,7 +1,7 @@
 import pygame
 
 from tetris.ui.render import (draw_window, draw_next_shapes, draw_hold, draw_text_middle,
-                              draw_opponents, draw_leaderboard)
+                              draw_opponents, draw_leaderboard, draw_ghost)
 from tetris.score import max_score, update_score
 from tetris.core.state import GameState
 from tetris.core.sequence import PieceSequence
@@ -15,7 +15,7 @@ def opponents_width(count):
     return 240 if count <= 4 else 360
 
 
-def main(win, connection=None, seed=None, names=None, player=0):
+def main(win, connection=None, seed=None, names=None, player=0, hosting=False):
     if not connection:
         return play(win)
     # Na partida em rede o canvas ganha uma coluna para os adversários;
@@ -27,14 +27,14 @@ def main(win, connection=None, seed=None, names=None, player=0):
     if widened:
         pygame.display.set_mode((wanted, size[1]), pygame.RESIZABLE)
     try:
-        return play(win, connection, seed, names or [], player)
+        return play(win, connection, seed, names or [], player, hosting)
     finally:
         layout.extra_width = 0
         if widened and pygame.display.get_surface():
             pygame.display.set_mode(size, pygame.RESIZABLE)
 
 
-def play(win, connection=None, seed=None, names=(), player=0):
+def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
     last_score = max_score()
     state = GameState(PieceSequence(seed=seed))
     opponents = {index: {'name': name, 'score': 0, 'out': False,
@@ -48,11 +48,24 @@ def play(win, connection=None, seed=None, names=(), player=0):
 
     def draw():
         draw_window(win, state.grid, state.score, last_score, state.level)
+        if finished is None and not reported_loss and not state.lost():
+            draw_ghost(win, state.ghost_positions(), state.current_piece.color)
         draw_next_shapes(state.next_pieces, win)
         draw_hold(win, state.hold_piece, state.can_hold)
         if connection:
             layout.text(win, my_name, layout.rect(win, top_left_x, 150, play_width, 35), 26)
             draw_opponents(win, list(opponents.values()))
+            if hosting and finished is None:
+                # O servidor roda no host: se ele sair, a partida acaba para todos.
+                layout.text(win, 'Você é o host: sair com Esc encerra a partida para todos.',
+                            layout.rect(win, 20, 112, s_width + layout.extra_width - 40, 28), 18,
+                            (255, 215, 90) if reported_loss else (155, 155, 170))
+
+    # No modo de um jogador o recorde vale também para quem sai antes de perder.
+    def leave(result):
+        if not connection:
+            update_score(state.score)
+        return result
 
     run = True
     clock = pygame.time.Clock()
@@ -100,13 +113,13 @@ def play(win, connection=None, seed=None, names=(), player=0):
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                return False
+                return leave(False)
 
             if event.type == pygame.KEYUP and event.key == pygame.K_SPACE:
                 space_held = False
 
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                return True
+                return leave(True)
             if event.type == pygame.KEYDOWN and not state.change_piece and not reported_loss:
                 if event.key == pygame.K_LEFT:
                     state.move(-1, 0)
