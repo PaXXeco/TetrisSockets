@@ -6,12 +6,16 @@ from tetris.core.sequence import PieceSequence
 from tetris.core.shapes import shapes
 from tetris.config import rows, columns
 
+# Pontos por linhas limpas de uma vez, multiplicados pelo nível.
+LINE_SCORES = {1: 100, 2: 300, 3: 500, 4: 800}
+
 # Estado de uma partida, sem depender do pygame
 class GameState(object):
     def __init__(self, sequence=None):
         # Compartilhe a sequência entre jogadores, mantendo um iterador por estado.
         self._piece_types = iter(sequence if sequence is not None else PieceSequence())
         self.score = 0
+        self.lines = 0
         self.locked_positions = {}  # (x,y):(255,0,0)
         self.grid = create_grid(self.locked_positions)
         self.current_piece = self._new_piece()
@@ -25,10 +29,10 @@ class GameState(object):
     def next_piece(self):
         return self.next_pieces[0]
 
-    # Sobe um nível a cada 100 pontos (10 linhas limpas).
+    # Sobe um nível a cada 10 linhas limpas.
     @property
     def level(self):
-        return self.score // 100 + 1
+        return self.lines // 10 + 1
 
     # Segundos entre uma queda e outra: 15% mais rápido por nível, até o limite.
     @property
@@ -124,7 +128,8 @@ class GameState(object):
             self.change_piece = False
             self.can_hold = True
             cleared = clear_rows(self.grid, self.locked_positions)
-            self.score += cleared * 10
+            self.score += LINE_SCORES.get(cleared, 0) * self.level
+            self.lines += cleared
             self.refresh_grid()
             if not valid_space(self.current_piece, self.grid):
                 self.overflow = True

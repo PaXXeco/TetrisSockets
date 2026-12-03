@@ -107,8 +107,14 @@ def _room(win, hosting, resources):
                     lobby, you = [str(name) for name in message['players']], message.get('you')
                     status = ''
                 elif kind == 'start':
-                    return main(win, connection, message['seed'], message.get('names'),
-                                message.get('player', 0), hosting)
+                    outcome = main(win, connection, message['seed'], message.get('names'),
+                                   message.get('player', 0), hosting)
+                    # Fim de partida com Enter: todos voltam para a mesma sala.
+                    if outcome != 'lobby' or connection.closed or not connection.lobby:
+                        return bool(outcome)
+                    lobby = [str(name) for name in connection.lobby['players']]
+                    you = connection.lobby.get('you')
+                    break
                 elif kind in ('error', 'disconnected'):
                     status = message.get('message', 'Conexão encerrada. Tente novamente.')
                     leave()

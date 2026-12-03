@@ -3,6 +3,10 @@ import json
 MAX_MESSAGE = 32768
 MAX_PLAYERS = 10
 MAX_NAME = 12
+# Segundos sem receber nada até considerar a conexão perdida. O cliente espera
+# mais que o servidor para receber o resultado quando quem caiu foi o adversário.
+SERVER_SILENCE = 12
+CLIENT_SILENCE = 20
 
 
 def encode(message):

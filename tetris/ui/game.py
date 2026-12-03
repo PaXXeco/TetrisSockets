@@ -10,6 +10,10 @@ from tetris.config import s_width, s_height, play_width, top_left_x
 from tetris.network.protocol import valid_board
 
 
+# Milissegundos de "3, 2, 1" antes de a partida em rede começar.
+COUNTDOWN = 3000
+
+
 # Largura da coluna dos adversários: mais larga quando há muitos tabuleiros.
 def opponents_width(count):
     return 240 if count <= 4 else 360
@@ -41,14 +45,32 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
                          'grid': [[(0, 0, 0)] * 10 for _ in range(20)]}
                  for index, name in enumerate(names) if index != player}
     my_name = names[player] if player < len(names) else ''
+
+    # Próximo adversário ainda em jogo a partir de uma posição, na ordem da sala.
+    def next_alive(start):
+        for step in range(len(names)):
+            index = (start + step) % len(names)
+            if index in opponents and not opponents[index]['out']:
+                return index
+        return None
+
+    # Alvo do lixo: começa em quem vem depois de mim e roda a cada ataque.
+    target = next_alive(player + 1)
     network_time = 0
+    countdown = COUNTDOWN if connection else 0
     finished = None
+    connected = True
     ranking = []
     reported_loss = False
 
     def draw():
-        draw_window(win, state.grid, state.score, last_score, state.level)
-        if finished is None and not reported_loss and not state.lost():
+        aiming = connection and target is not None and not reported_loss
+        for index, opponent in opponents.items():
+            opponent['target'] = bool(aiming) and index == target
+        # Na partida em rede o recorde dá lugar ao alvo do lixo.
+        draw_window(win, state.grid, state.score, last_score, state.level,
+                    (opponents[target]['name'] if aiming else '—') if connection else None)
+        if finished is None and countdown <= 0 and not reported_loss and not state.lost():
             draw_ghost(win, state.ghost_positions(), state.current_piece.color)
         draw_next_shapes(state.next_pieces, win)
         draw_hold(win, state.hold_piece, state.can_hold)
@@ -84,6 +106,8 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
                     opponent['grid'], opponent['score'] = message['grid'], message['score']
                 elif kind == 'eliminated' and opponent:
                     opponent['out'] = True
+                    if target is not None:
+                        target = next_alive(target)  # se era o meu alvo, passa para o próximo
                 elif kind == 'garbage' and not reported_loss and finished is None:
                     state.add_garbage(message['holes'])
                 elif kind == 'result' and finished is None:
@@ -91,14 +115,34 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
                     ranking = [entry for entry in message.get('ranking', []) if isinstance(entry, dict)]
                 elif kind in ('disconnected', 'error') and finished is None:
                     finished = 'Conexão encerrada'
+                    connected = False
+                elif kind == 'start' and finished is not None:
+                    # O host já iniciou outra partida: devolve o aviso para a sala tratar.
+                    connection.events.put(message)
+                    return 'lobby'
         if finished is not None:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return False
-                if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_RETURN):
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return True
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                    return 'lobby' if connected else True
+            draw()
+            draw_leaderboard(win, finished, ranking, player,
+                             'Enter volta à sala · Esc sai' if connected else 'Enter para voltar ao menu')
+            pygame.display.update()
+            continue
+        if countdown > 0:
+            seconds = -(-countdown // 1000)
+            countdown -= dt
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     return True
             draw()
-            draw_leaderboard(win, finished, ranking, player)
+            draw_text_middle(win, str(seconds), 120, (255, 255, 255))
             pygame.display.update()
             continue
         if connection and state.lost() and not reported_loss:
@@ -140,9 +184,12 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
         cleared = state.update() if not reported_loss else 0
         if connection:
             if cleared >= 2:
-                connection.send({'type': 'attack', 'lines': {2: 1, 3: 2, 4: 4}[cleared]})
+                connection.send({'type': 'attack', 'lines': {2: 1, 3: 2, 4: 4}[cleared], 'target': target})
+                if target is not None:
+                    target = next_alive(target + 1)
             network_time += dt
-            if network_time >= 100:
+            # Com linha limpa a prévia vai na hora, para o placar final sair certo.
+            if network_time >= 100 or cleared:
                 network_time = 0
                 connection.send({'type': 'board', 'grid': state.grid, 'score': state.score})
 

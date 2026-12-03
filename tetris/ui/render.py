@@ -6,6 +6,7 @@ from tetris.config import rows, columns, block_size, play_width, play_height, to
 
 FONT_NAME = 'comicsans,liberationsans'
 TEXT_COLOR = (240, 240, 245)
+TARGET_COLOR = (255, 215, 90)
 
 
 def draw_centered_text(surface, text, rect, size, color=TEXT_COLOR):
@@ -21,10 +22,10 @@ def side_panel(surface, right, y, height):
     return rect.inflate(-round(20 * layout.scale(surface)), -round(20 * layout.scale(surface)))
 
 
-def draw_stat(surface, title, value, right, y):
+def draw_stat(surface, title, value, right, y, color=TEXT_COLOR):
     rect = side_panel(surface, right, y, 110)
     draw_centered_text(surface, title, pygame.Rect(rect.x, rect.y, rect.width, round(30 * layout.scale(surface))), 24)
-    draw_centered_text(surface, value, pygame.Rect(rect.x, rect.y + round(35 * layout.scale(surface)), rect.width, round(50 * layout.scale(surface))), 36)
+    draw_centered_text(surface, value, pygame.Rect(rect.x, rect.y + round(35 * layout.scale(surface)), rect.width, round(50 * layout.scale(surface))), 36, color)
 
 def draw_text_middle(surface, text, size, color):
     layout.text(surface, text, layout.rect(surface, top_left_x, top_left_y, play_width, play_height), size, color, bold=True)
@@ -108,7 +109,8 @@ def draw_opponents(surface, opponents):
     for index, opponent in enumerate(opponents):
         x = s_width + (index % cols) * cell_w
         y = top_left_y + (index // cols) * cell_h
-        color = (120, 120, 135) if opponent['out'] else TEXT_COLOR
+        aimed = opponent.get('target')
+        color = (120, 120, 135) if opponent['out'] else TARGET_COLOR if aimed else TEXT_COLOR
         layout.text(surface, f"{opponent['name']}: {opponent['score']}",
                     layout.rect(surface, x, y, cell_w - 6, label), 22, color)
         bounds = layout.rect(surface, x + (cell_w - height / 2) / 2, y + label, height / 2, height)
@@ -132,13 +134,17 @@ def draw_opponents(surface, opponents):
             line_x = bounds.x + col_index * bounds.width // columns
             pygame.draw.line(surface, line, (line_x, bounds.y), (line_x, bounds.bottom - 1))
         pygame.draw.rect(surface, (155, 155, 170), bounds, 1)
+        if aimed:
+            # Moldura no tabuleiro de quem vai receber o próximo ataque.
+            width = max(2, round(3 * layout.scale(surface)))
+            pygame.draw.rect(surface, TARGET_COLOR, bounds.inflate(2 * width, 2 * width), width)
         if opponent['out']:
             layout.text(surface, 'Eliminado', bounds, 20, TEXT_COLOR)
 
 
 # Placar do fim da partida em rede: ranking é a lista do servidor, do 1º ao último.
-def draw_leaderboard(surface, title, ranking, me):
-    width = 440
+def draw_leaderboard(surface, title, ranking, me, hint='Enter para voltar ao menu'):
+    width = 460
     x = (s_width + layout.extra_width - width) / 2
     step = 46 if len(ranking) <= 6 else 38
     height = 150 + step * len(ranking) + (40 if ranking else 0)
@@ -157,18 +163,21 @@ def draw_leaderboard(surface, title, ranking, me):
             pygame.draw.rect(surface, (38, 38, 48), layout.rect(surface, x + 20, row_y, width - 40, step - 6),
                              border_radius=6)
         layout.text(surface, f'{place + 1}º', layout.rect(surface, x + 30, row_y, 50, step - 6), 26, color)
-        layout.text(surface, entry.get('name', '?'), layout.rect(surface, x + 90, row_y, 220, step - 6), 26, color)
-        layout.text(surface, entry.get('score', 0), layout.rect(surface, x + 320, row_y, 90, step - 6), 26, color)
-    layout.text(surface, 'Enter para voltar ao menu',
+        layout.text(surface, entry.get('name', '?'), layout.rect(surface, x + 85, row_y, 215, step - 6), 26, color)
+        layout.text(surface, entry.get('score', 0), layout.rect(surface, x + 305, row_y, 130, step - 6), 26, color)
+    layout.text(surface, hint,
                 layout.rect(surface, x, y + height - 45, width, 30), 20, (155, 155, 170))
 
 
-def draw_window(surface, grid, score=0, last_score=0, level=1):
+def draw_window(surface, grid, score=0, last_score=0, level=1, target=None):
     surface.fill((0,0,0))
 
     draw_centered_text(surface, 'TetrisSockets',
                        layout.rect(surface, 20, 30, s_width + layout.extra_width - 40, 80), 54)
-    draw_stat(surface, 'Recorde', last_score, False, top_left_y)
+    if target is None:
+        draw_stat(surface, 'Recorde', last_score, False, top_left_y)
+    else:
+        draw_stat(surface, 'Alvo', target, False, top_left_y, TARGET_COLOR)
     draw_stat(surface, 'Pontuação', score, False, top_left_y + 130)
     draw_stat(surface, 'Nível', level, False, top_left_y + 260)
 

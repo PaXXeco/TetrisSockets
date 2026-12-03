@@ -3,8 +3,10 @@ import random
 import select
 import socket
 import threading
+import time
 
-from tetris.network.protocol import Decoder, encode, valid_board, clean_name, MAX_PLAYERS
+from tetris.network.protocol import (Decoder, encode, valid_board, clean_name, MAX_PLAYERS,
+                                     SERVER_SILENCE)
 
 FAILURES = (OSError, ValueError, UnicodeError)
 
@@ -16,22 +18,41 @@ class Player:
         self.name = ''
         self.score = 0
         self.alive = True
+        self.buffer = bytearray()  # bytes aguardando espaço na rede
+        self.heard = time.monotonic()
 
     def read(self):
-        data = self.socket.recv(4096)
+        try:
+            data = self.socket.recv(65536)
+        except BlockingIOError:
+            return []
         if not data:
             raise ConnectionError('Jogador desconectado')
+        self.heard = time.monotonic()
         return self.decoder.feed(data)
 
-    def send(self, message):
-        """Devolve False se o jogador não puder mais receber mensagens."""
+    def send(self, message, optional=False):
+        """Devolve False se o jogador não puder mais receber mensagens.
+
+        Mensagens opcionais (prévias de tabuleiro) são descartadas enquanto a
+        rede do jogador estiver travada, para não acumular quadros velhos.
+        """
         if self.socket is None:
             return False
-        try:
-            self.socket.sendall(encode(message))
+        if optional and self.buffer:
             return True
+        self.buffer += encode(message)
+        return len(self.buffer) <= 262144 and self.flush()
+
+    def flush(self):
+        try:
+            while self.buffer:
+                del self.buffer[:self.socket.send(self.buffer)]
+        except BlockingIOError:
+            pass  # sem espaço agora; o restante vai na próxima rodada
         except OSError:
             return False
+        return True
 
     def close(self):
         if self.socket is not None:
@@ -42,7 +63,8 @@ class Player:
 class Server:
     """Servidor da sala; o próprio host também entra como cliente.
 
-    Os jogadores entram na sala até o host chamar start_game().
+    Os jogadores entram na sala até o host chamar start_game(). Quando a
+    partida termina, quem continua conectado volta para a mesma sala.
     """
 
     def __init__(self, port, host='0.0.0.0'):
@@ -72,9 +94,15 @@ class Server:
     def _run(self):
         players = []
         try:
-            if self._lobby(players):
-                self.listener.close()
+            returning = False
+            while self._lobby(players, returning):
                 self._game(players)
+                # De volta à sala: saem os que caíram e todos podem jogar de novo.
+                players[:] = [player for player in players if player.socket is not None]
+                for player in players:
+                    player.socket.settimeout(2)
+                    player.alive, player.score = True, 0
+                returning = True
         finally:
             for player in players:
                 player.close()
@@ -88,19 +116,25 @@ class Server:
             number += 1
         return candidate
 
-    def _lobby(self, players):
+    def _lobby(self, players, announce=False):
+        self.start_requested.clear()
+        changed = announce  # ao voltar de uma partida, reenvia a lista a todos
         while not self.stopped.is_set():
             named = [player for player in players if player.name]
+            if changed:
+                names = [player.name for player in named]
+                for index, player in enumerate(named):
+                    player.send({'type': 'lobby', 'players': names, 'you': index})
+                changed = False
             if self.start_requested.is_set():
+                self.start_requested.clear()
                 if len(named) >= 2:
                     for player in players:
                         if not player.name:
                             player.close()
                     players[:] = named
                     return True
-                self.start_requested.clear()
             ready, _, _ = select.select([self.listener] + [p.socket for p in players], [], [], 0.1)
-            changed = False
             for connection in ready:
                 if connection is self.listener:
                     try:
@@ -120,8 +154,11 @@ class Server:
                 player = next(p for p in players if p.socket is connection)
                 try:
                     for message in player.read():
+                        kind = message.get('type')
+                        if player.name and kind in ('board', 'attack', 'game_over', 'ping'):
+                            continue  # restos da partida que acabou de terminar
                         name = clean_name(message.get('name'))
-                        if message.get('type') != 'hello' or player.name or not name:
+                        if kind != 'hello' or player.name or not name:
                             raise ValueError('Mensagem inválida')
                         player.name = self._unique_name(name, players)
                         changed = True
@@ -129,18 +166,13 @@ class Server:
                     changed = changed or bool(player.name)
                     player.close()
                     players.remove(player)
-            if changed:
-                named = [player for player in players if player.name]
-                names = [player.name for player in named]
-                for index, player in enumerate(named):
-                    player.send({'type': 'lobby', 'players': names, 'you': index})
         return False
 
     def _game(self, players):
         eliminated = []  # na ordem em que saíram da partida
 
-        def send(player, message):
-            if player.socket is not None and not player.send(message):
+        def send(player, message, optional=False):
+            if player.socket is not None and not player.send(message, optional):
                 drop(player)
 
         def eliminate(player):
@@ -156,6 +188,10 @@ class Server:
             player.close()
             eliminate(player)
 
+        # Sem bloqueio: um jogador com a rede travada não segura os outros.
+        for player in players:
+            player.socket.setblocking(False)
+            player.heard = time.monotonic()
         seed = random.SystemRandom().randrange(2 ** 63)
         names = [player.name for player in players]
         for index, player in enumerate(players):
@@ -169,9 +205,38 @@ class Server:
                            for player in alive + eliminated[::-1]]
                 for player in players:
                     player.send({'type': 'result', 'won': player.alive, 'ranking': ranking})
+                # Espera o resultado sair antes de fechar as conexões.
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    waiting = [p for p in players if p.socket is not None and p.buffer]
+                    if not waiting:
+                        break
+                    select.select([], [p.socket for p in waiting], [], 0.1)
+                    for player in waiting:
+                        if not player.flush():
+                            player.close()
+                for player in players:
+                    if player.buffer:
+                        player.close()  # não recebeu o resultado a tempo
                 return
-            ready, _, _ = select.select([p.socket for p in players if p.socket is not None], [], [], 0.1)
+            ready, writable, _ = select.select([self.listener] + [p.socket for p in players if p.socket is not None],
+                                               [p.socket for p in players if p.socket is not None and p.buffer],
+                                               [], 0.1)
+            for player in players:
+                if player.socket in writable and not player.flush():
+                    drop(player)
             for connection in ready:
+                if connection is self.listener:
+                    # A sala só volta a aceitar jogadores quando a partida acabar.
+                    try:
+                        client, _ = self.listener.accept()
+                    except OSError:
+                        continue
+                    client.settimeout(2)
+                    late = Player(client)
+                    late.send({'type': 'error', 'message': 'Partida em andamento. Tente quando ela acabar.'})
+                    late.close()
+                    continue
                 player = next((p for p in players if p.socket is connection), None)
                 if player is None:
                     continue
@@ -183,12 +248,21 @@ class Server:
                             for other in players:
                                 if other is not player:
                                     send(other, {'type': 'board', 'player': players.index(player),
-                                                 'grid': message['grid'], 'score': message['score']})
+                                                 'grid': message['grid'], 'score': message['score']},
+                                         optional=True)
                         elif kind == 'attack' and type(message.get('lines')) is int and message['lines'] in (1, 2, 4):
-                            targets = [other for other in players if other.alive and other is not player]
+                            # O alvo vem do atacante. Se ele acabou de sair (ou não veio),
+                            # o lixo vai para o próximo jogador vivo na ordem da sala.
+                            index = players.index(player)
+                            wanted = message.get('target')
+                            start = wanted if type(wanted) is int and 0 <= wanted < len(players) else index + 1
+                            ring = [players[(start + step) % len(players)] for step in range(len(players))]
+                            targets = [other for other in ring if other.alive and other is not player]
                             if player.alive and targets:
                                 holes = [random.randrange(10) for _ in range(message['lines'])]
-                                send(random.choice(targets), {'type': 'garbage', 'holes': holes})
+                                send(targets[0], {'type': 'garbage', 'holes': holes})
+                        elif kind == 'ping':
+                            pass
                         elif kind == 'game_over':
                             score = message.get('score')
                             if type(score) is int and 0 <= score <= 1000000000:
@@ -199,6 +273,11 @@ class Server:
                         else:
                             raise ValueError('Mensagem inválida')
                 except FAILURES:
+                    drop(player)
+            # Quem fica muito tempo sem mandar nada (cabo solto, PC travado) sai da partida.
+            now = time.monotonic()
+            for player in players:
+                if player.socket is not None and now - player.heard > SERVER_SILENCE:
                     drop(player)
 
     def close(self):
