@@ -143,11 +143,11 @@ def draw_opponents(surface, opponents):
 
 
 # Placar do fim da partida em rede: ranking é a lista do servidor, do 1º ao último.
-def draw_leaderboard(surface, title, ranking, me, hint='Enter para voltar ao menu'):
+def draw_leaderboard(surface, title, ranking, me, hint='Enter para voltar ao menu', detail=''):
     width = 460
     x = (s_width + layout.extra_width - width) / 2
     step = 46 if len(ranking) <= 6 else 38
-    height = 150 + step * len(ranking) + (40 if ranking else 0)
+    height = 150 + step * len(ranking) + (40 if ranking or detail else 0)
     y = top_left_y + (play_height - height) / 2
     panel = layout.rect(surface, x, y, width, height)
     pygame.draw.rect(surface, (22, 22, 30), panel, border_radius=12)
@@ -155,6 +155,8 @@ def draw_leaderboard(surface, title, ranking, me, hint='Enter para voltar ao men
     layout.text(surface, title, layout.rect(surface, x + 20, y + 20, width - 40, 60), 44, bold=True)
     if ranking:
         layout.text(surface, 'Classificação', layout.rect(surface, x, y + 85, width, 30), 22, (155, 155, 170))
+    elif detail:
+        layout.text(surface, detail, layout.rect(surface, x + 20, y + 88, width - 40, 34), 22)
     for place, entry in enumerate(ranking):
         row_y = y + 125 + step * place
         mine = entry.get('player') == me

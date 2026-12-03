@@ -59,6 +59,7 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
     network_time = 0
     countdown = COUNTDOWN if connection else 0
     finished = None
+    reason = ''  # motivo mostrado quando a conexão cai
     connected = True
     ranking = []
     reported_loss = False
@@ -115,6 +116,7 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
                     ranking = [entry for entry in message.get('ranking', []) if isinstance(entry, dict)]
                 elif kind in ('disconnected', 'error') and finished is None:
                     finished = 'Conexão encerrada'
+                    reason = message.get('message', 'O host encerrou a partida.')
                     connected = False
                 elif kind == 'start' and finished is not None:
                     # O host já iniciou outra partida: devolve o aviso para a sala tratar.
@@ -130,7 +132,8 @@ def play(win, connection=None, seed=None, names=(), player=0, hosting=False):
                     return 'lobby' if connected else True
             draw()
             draw_leaderboard(win, finished, ranking, player,
-                             'Enter volta à sala · Esc sai' if connected else 'Enter para voltar ao menu')
+                             'Enter volta à sala · Esc sai' if connected else 'Enter para voltar ao menu',
+                             reason)
             pygame.display.update()
             continue
         if countdown > 0:

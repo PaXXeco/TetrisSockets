@@ -192,6 +192,7 @@ class Server:
         for player in players:
             player.socket.setblocking(False)
             player.heard = time.monotonic()
+        pinged = time.monotonic()
         seed = random.SystemRandom().randrange(2 ** 63)
         names = [player.name for player in players]
         for index, player in enumerate(players):
@@ -279,6 +280,12 @@ class Server:
             for player in players:
                 if player.socket is not None and now - player.heard > SERVER_SILENCE:
                     drop(player)
+            # O servidor também avisa que está vivo: sem isso, quem joga contra alguém
+            # com o jogo congelado não receberia nada e acharia que o host caiu.
+            if now - pinged >= 1:
+                pinged = now
+                for player in players:
+                    send(player, {'type': 'ping'}, optional=True)
 
     def close(self):
         self.stopped.set()

@@ -1,6 +1,6 @@
 # TetrisSockets
 
-O código do jogo foi adaptado da implementação da [Tech With Tim](www.techwithtim.net/tutorials/game-development-with-python/tetris-pygame/).
+O código do jogo foi adaptado da implementação da [Tech With Tim](https://www.techwithtim.net/tutorials/game-development-with-python/tetris-pygame/).
 
 ## Como executar
 
@@ -102,6 +102,6 @@ A partida começa com uma contagem regressiva de 3 segundos para todos. Durante 
 
 Quem perde é eliminado e assiste ao restante; quem sai ou desconecta também conta como eliminado. A partida termina quando sobra um jogador, e todos veem a classificação: o vencedor em primeiro e os demais do último ao primeiro eliminado, com a pontuação de cada um. Enter leva todos de volta à mesma sala, onde o host pode iniciar outra partida e novos jogadores podem entrar; Esc sai para o menu. Quem tenta entrar com a partida em andamento recebe um aviso para tentar depois. Se os últimos jogadores perderem quase ao mesmo tempo, vence aquele cuja derrota chegar por último ao servidor. Se o host sair, a partida é encerrada para todos; a tela do host mostra esse aviso durante a partida.
 
-A conexão tolera travadas curtas da rede: as prévias dos tabuleiros são descartadas enquanto a rede não dá vazão, e ataques e resultado esperam para ser entregues. Um jogador só é retirado da partida se ficar cerca de 12 segundos sem comunicação. Do outro lado, se o host ficar 20 segundos sem responder, o jogador vê "O host parou de responder" e a partida dele é encerrada.
+A conexão tolera travadas curtas da rede: as prévias dos tabuleiros são descartadas enquanto a rede não dá vazão, e ataques e resultado esperam para ser entregues. Um jogador só é retirado da partida se ficar cerca de 12 segundos sem comunicação. Do outro lado, se o host ficar 20 segundos sem responder, o jogador vê "Conexão encerrada" com o motivo "O host parou de responder." e a partida dele é encerrada. Para isso não acontecer por engano, servidor e clientes trocam um aviso de "estou vivo" a cada segundo, mesmo quando o jogo de alguém está parado.
 
 As mensagens são JSON separados por quebra de linha. A comunicação roda em threads com filas para manter a interface responsiva. As regras de movimento e pontuação são calculadas pelos clientes.
